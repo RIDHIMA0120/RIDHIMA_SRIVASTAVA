@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>System Log Anomaly Analysis</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">SL</span>
+        <div>
+          <h1 class="brand-title">System Log Anomaly Analysis</h1>
+          <p class="brand-subtitle">Defensive Log Review &amp; Chronological Event Timeline</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="source-controls">
+          <label for="datasetSelect" class="sr-only">Log Source</label>
+          <select id="datasetSelect" class="select-input">
+            <option value="sample_windows">Sample: Windows Event Viewer (CSV)</option>
+            <option value="sample_linux">Sample: Linux Syslog / Auth</option>
+            <option value="live_windows">Local Machine: Windows System &amp; App Logs</option>
+          </select>
+
+          <label class="btn btn-secondary file-btn" for="fileUpload">
+            Upload Log
+            <input type="file" id="fileUpload" accept=".csv,.log,.txt" hidden />
+          </label>
+        </div>
+
+        <div class="export-controls">
+          <button id="exportCsvBtn" class="btn btn-secondary" type="button">Export CSV</button>
+          <button id="exportMdBtn" class="btn btn-primary" type="button">Download Report (.md)</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="scope-bar" role="note">
+      <strong>Defensive Scope:</strong>
+      <span id="metaSummary">Loading log dataset...</span>
+      <span class="scope-divider">|</span>
+      <span>Unusual events indicate items for verification, not automatic proof of compromise.</span>
+    </div>
+
+    <section class="kpi-grid" aria-label="Log Summary">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Events Reviewed</span>
+        <span class="kpi-value" id="kpiTotal">0</span>
+        <span class="kpi-meta" id="kpiOs">-</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Flagged for Review</span>
+        <span class="kpi-value kpi-accent" id="kpiFlagged">0</span>
+        <span class="kpi-meta" id="kpiNormal">0 routine records</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Timeline Groups</span>
+        <span class="kpi-value" id="kpiTimeline">0</span>
+        <span class="kpi-meta">Chronological clusters</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">High Priority</span>
+        <span class="kpi-value kpi-danger" id="kpiHigh">0</span>
+        <span class="kpi-meta" id="kpiMedLow">0 medium / 0 low</span>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="Analysis Views">
+      <button class="tab-btn active" data-tab="events" type="button">Event Records</button>
+      <button class="tab-btn" data-tab="timeline" type="button">Chronological Timeline</button>
+      <button class="tab-btn" data-tab="report" type="button">Report &amp; Checklist</button>
+    </nav>
+
+    <!-- Tab 1: Event Records + Investigation Drawer -->
+    <section id="tab-events" class="tab-panel active">
+      <div class="toolbar">
+        <div class="filter-group">
+          <input
+            type="search"
+            id="searchInput"
+            class="text-input"
+            placeholder="Search Event ID, source, or description..."
+          />
+          <select id="typeFilter" class="select-input">
+            <option value="all">All Event Types</option>
+            <option value="Audit Failure">Audit Failure</option>
+            <option value="Critical">Critical</option>
+            <option value="Error">Error</option>
+            <option value="Warning">Warning</option>
+            <option value="Information">Information</option>
+          </select>
+          <label class="checkbox-label">
+            <input type="checkbox" id="flaggedOnlyToggle" checked />
+            <span>Flagged anomalies only</span>
+          </label>
+        </div>
+        <span class="record-count" id="visibleCount">0 records shown</span>
+      </div>
+
+      <div class="workspace-split">
+        <div class="table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date &amp; Time</th>
+                  <th>Event ID</th>
+                  <th>Source</th>
+                  <th>Type</th>
+                  <th>Description</th>
+                  <th>Review Status</th>
+                </tr>
+              </thead>
+              <tbody id="eventsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <aside class="detail-card" id="detailPanel" aria-label="Event Investigation Details">
+          <div class="detail-empty" id="detailEmpty">
+            <h3>Select an event record</h3>
+            <p>Click any row in the table to inspect the recorded fields, why it may look unusual, possible benign explanations, and safe verification steps.</p>
+          </div>
+          <div class="detail-content hidden" id="detailContent">
+            <div class="detail-header">
+              <span class="badge" id="detailSeverityBadge">Rule</span>
+              <span class="mono detail-id" id="detailEventId">ID</span>
+            </div>
+            <h3 class="detail-title" id="detailRuleTitle">Event Details</h3>
+            <p class="mono detail-ts" id="detailTimestamp"></p>
+
+            <div class="detail-section">
+              <h4>1. What was recorded?</h4>
+              <p id="detailRecorded" class="detail-text"></p>
+              <p class="detail-source"><strong>Source:</strong> <span id="detailSource"></span></p>
+            </div>
+
+            <div class="detail-section">
+              <h4>2. Why does it look unusual?</h4>
+              <p id="detailWhy" class="detail-text"></p>
+            </div>
+
+            <div class="detail-section">
+              <h4>3. Possible benign explanation</h4>
+              <p id="detailBenign" class="detail-text"></p>
+            </div>
+
+            <div class="detail-section detail-followup">
+              <h4>4. Suggested administrator follow-up</h4>
+              <p id="detailFollowup" class="detail-text"></p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Tab 2: Chronological Timeline -->
+    <section id="tab-timeline" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>Chronological Event Timeline</h2>
+            <p class="panel-sub">Flagged events ordered by time, with consecutive repeated events grouped.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time Window</th>
+                <th>Event / Record ID</th>
+                <th>Source</th>
+                <th>Summary</th>
+                <th>Priority</th>
+                <th>Suggested Follow-Up</th>
+              </tr>
+            </thead>
+            <tbody id="timelineTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Report & Submission Checklist -->
+    <section id="tab-report" class="tab-panel">
+      <div class="report-grid">
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>Generated Analysis Report</h2>
+              <p class="panel-sub">Ready for documentation or export as Markdown (.md).</p>
+            </div>
+            <button id="copyReportBtn" class="btn btn-secondary" type="button">Copy Markdown</button>
+          </div>
+          <pre class="report-preview" id="reportPreview"></pre>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>Submission Checklist</h2>
+              <p class="panel-sub">Verify all required items before final submission.</p>
+            </div>
+          </div>
+          <ul class="checklist" id="submissionChecklist">
+            <li><label><input type="checkbox" checked /> Project title and objective</label></li>
+            <li><label><input type="checkbox" checked /> Operating system and tools used</label></li>
+            <li><label><input type="checkbox" checked /> Source and date range of sample logs</label></li>
+            <li><label><input type="checkbox" checked /> Selected event records</label></li>
+            <li><label><input type="checkbox" checked /> Chronological event timeline</label></li>
+            <li><label><input type="checkbox" checked /> Analysis with possible benign explanations</label></li>
+            <li><label><input type="checkbox" checked /> Defensive recommendations</label></li>
+            <li><label><input type="checkbox" checked /> Conclusion and limitations</label></li>
+            <li><label><input type="checkbox" /> Screenshots with private information removed</label></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
